@@ -197,7 +197,7 @@ final class DeskreenController {
 
     // MARK: - Queries
 
-    /// The URL the phone opens, e.g. http://<mac-lan-ip>:3131/<room-id>
+    /// The URL the phone opens, e.g. http://<mac-tailscale-ip>:3131/<room-id>
     func viewerLink() async throws -> String? {
         let value = try await evaluate("""
         (async () => {
@@ -212,7 +212,28 @@ final class DeskreenController {
           return match ? match[0] : null;
         })()
         """)
-        return value as? String
+        guard let link = value as? String else { return nil }
+        // Deskreen hands out its LAN IP, which the phone can't reach on another Wi-Fi or LTE.
+        // The Tailscale address reaches it from anywhere, so prefer it when the Mac has one.
+        guard let tailscale = Self.tailscaleIPv4(),
+              var components = URLComponents(string: link) else { return link }
+        components.host = tailscale
+        return components.string ?? link
+    }
+
+    /// The Mac's Tailscale address (CGNAT range 100.64.0.0/10), if Tailscale is up.
+    static func tailscaleIPv4() -> String? {
+        var head: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&head) == 0, let first = head else { return nil }
+        defer { freeifaddrs(head) }
+        for pointer in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            guard let address = pointer.pointee.ifa_addr,
+                  address.pointee.sa_family == UInt8(AF_INET) else { continue }
+            let ip = address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { UInt32(bigEndian: $0.pointee.sin_addr.s_addr) }
+            guard ip & 0xFFC0_0000 == 0x6440_0000 else { continue }
+            return "\(ip >> 24).\((ip >> 16) & 0xFF).\((ip >> 8) & 0xFF).\(ip & 0xFF)"
+        }
+        return nil
     }
 
     /// Right after a viewer disconnects Deskreen briefly has no waiting session, so retry.

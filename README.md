@@ -80,7 +80,7 @@ flowchart LR
     C["deskpad-ctl<br/>Raycast 확장"] -- "DistributedNotification<br/>com.joonlab.DeskPadFold.command" --> A
     A -- "status.json" --> C
   end
-  D -- "WebRTC (같은 LAN)" --> P["폴드8 브라우저<br/>Deskreen 뷰어"]
+  D -- "WebRTC (Tailscale 또는 같은 LAN)" --> P["폴드8 브라우저<br/>Deskreen 뷰어"]
 ```
 
 - `DeskPad/StatusMenuController.swift` — 메뉴바, 방향·해상도, 자동 수락 루프, 화질 보정
@@ -142,7 +142,7 @@ tools/deskpad-config --reset       # 기본값으로
 - Deskreen CE는 뷰어를 1대만 받습니다. 새로 연결하면 기존 연결을 끊습니다.
 - 75%는 폴드8 한 대에서 A/B로 체감해 정한 값입니다. 100%(1848 × 2448)에서 맥 쪽은 19fps·인코딩 9ms·손실 0으로 멀쩡했는데 폰에서 커서가 늦고 끊겼습니다. 폰 디코딩 부담으로 추정하지만 폰 쪽 수치는 재지 못했습니다.
 - macOS가 어떤 HiDPI 모드를 "사용 가능"으로 표시하는지는 방향 전환 이력에 따라 바뀌었고, 그 규칙은 밝히지 못했습니다. 선호 목록을 순서대로 시도하고 없으면 가장 가까운 선명 모드를 고릅니다.
-- 링크가 LAN IP라 맥과 폰이 같은 네트워크에 있어야 합니다.
+- 맥에 Tailscale이 켜져 있으면 링크를 Tailscale 주소로 만들어, 폰이 다른 Wi-Fi나 LTE에 있어도 열립니다(다른 Wi-Fi에서 영상까지 확인). Tailscale이 없으면 Deskreen의 LAN IP를 그대로 쓰므로 같은 네트워크에 있어야 합니다. LTE에서 Tailscale이 중계 서버(DERP)를 거치면 지연이 커질 수 있고, 그 경우는 재지 못했습니다.
 - 테스트 코드는 없습니다.
 
 ## 만든 과정
