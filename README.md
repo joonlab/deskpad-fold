@@ -80,7 +80,7 @@ flowchart LR
     C["deskpad-ctl<br/>Raycast 확장"] -- "DistributedNotification<br/>com.joonlab.DeskPadFold.command" --> A
     A -- "status.json" --> C
   end
-  D -- "WebRTC (Tailscale 또는 같은 LAN)" --> P["폴드8 브라우저<br/>Deskreen 뷰어"]
+  D -- "WebRTC (맥에 Tailscale 이 있으면 Tailscale 주소,<br/>없으면 LAN IP)" --> P["폴드8 브라우저<br/>Deskreen 뷰어"]
 ```
 
 - `DeskPad/StatusMenuController.swift` — 메뉴바, 방향·해상도, 자동 수락 루프, 화질 보정
@@ -94,8 +94,21 @@ flowchart LR
 - macOS 26 맥 (다른 버전은 확인하지 않았습니다)
 - Xcode (빌드용)
 - Deskreen CE 3.2.16 — `/Applications/Deskreen CE.app`
-- 맥과 **같은 와이파이**에 있는 안드로이드 폰(브라우저만 있으면 됩니다)
+- 브라우저가 있는 안드로이드 폰. 폰이 맥에 닿는 길은 맥에 Tailscale 이 켜져 있는지에 따라 다릅니다(아래 **폰이 맥에 닿는 길**)
 - 진단 도구를 쓰려면 Python 3 + `pip install websocket-client`
+
+## 폰이 맥에 닿는 길
+
+앱은 Deskreen 이 알려 주는 뷰어 링크(`http://<맥 LAN IP>:<포트>/<방 ID>`)를 받아서, 맥에 Tailscale 주소(100.64.0.0/10 대역의 IPv4)가 있으면 링크의 호스트만 그 주소로 바꿔 복사합니다. 없으면 LAN IP 링크를 그대로 복사합니다(`DeskreenController.viewerLink()`).
+
+| 맥의 Tailscale | 폰의 Tailscale | 폰이 있을 곳 | 열리나 |
+|---|---|---|---|
+| 꺼짐(또는 미설치) | 상관없음 | 맥과 같은 와이파이(같은 LAN) | 열립니다 |
+| 꺼짐(또는 미설치) | 상관없음 | 다른 와이파이·LTE | 안 열립니다 |
+| 켜짐 | 같은 tailnet 에 로그인 | 같은 와이파이·다른 와이파이·LTE | 열립니다 |
+| 켜짐 | 없음 또는 꺼짐 | 같은 와이파이여도 | **안 열립니다** |
+
+마지막 줄에 주의하세요. 맥에 Tailscale 이 켜져 있으면 복사되는 링크가 항상 Tailscale 주소라서, 폰이 tailnet 에 없으면 같은 와이파이에서도 링크가 끝없이 로딩됩니다. 이때는 폰에서 Tailscale 을 켜거나, Deskreen CE 창에 보이는 LAN 링크를 직접 폰에 옮기면 됩니다. 이 동작을 끄는 설정은 아직 없습니다.
 
 ## 설치
 
@@ -129,12 +142,41 @@ tools/deskpad-config --reset       # 기본값으로
 | `DESKREEN_APP_PATH` | `/Applications/Deskreen CE.app` | Deskreen CE 위치 |
 | `DESKPAD_STREAM_SCALE` | 0.75 | 폰으로 보내는 해상도 비율(0.25~1.0) |
 
-## 보안에 대해
+## 보안 모델
 
-- Deskreen CE를 `--remote-debugging-port`로 띄웁니다. 포트는 **127.0.0.1에만** 열리지만, 그 사이 같은 맥의 다른 프로세스는 Deskreen 렌더러를 조종할 수 있습니다.
-- 자동 수락은 사용자가 연결을 누른 뒤 **3분, 첫 기기 1대**로 한정했습니다. 같은 와이파이의 누군가가 링크를 맞혀 조용히 들어오는 일을 막기 위해서입니다.
-- Deskreen을 실행·종료하고 다른 앱에 알림을 받기 위해 앱 샌드박스를 껐습니다(`DeskPad.entitlements`).
-- 앱 로그는 `~/Library/Logs/DeskPad Fold.log`에 남고, 여기에는 폰의 LAN IP가 찍힙니다. 공유할 때 주의하세요.
+### 무엇을 어디에 여나
+
+| 열리는 것 | 누가 여나 | 어디에서 닿나 | 인증 |
+|---|---|---|---|
+| Chrome DevTools 포트(기본 9333) | 이 앱이 Deskreen CE 를 `--remote-debugging-port` 로 띄웁니다 | 이 맥 안(127.0.0.1)에서만. `--remote-allow-origins` 도 `http://127.0.0.1:<포트>` 하나로 제한합니다 | 없음. 같은 맥에서 도는 프로세스는 Deskreen 렌더러를 조종할 수 있습니다 |
+| Deskreen 뷰어 서버(링크의 포트) | Deskreen CE 자체. 이 앱은 포트를 새로 열지 않고 링크만 읽습니다 | 맥의 네트워크 주소. 같은 LAN 의 기기, 그리고 Tailscale 이 켜져 있으면 같은 tailnet 의 기기 | 링크 속 방 ID + Deskreen 의 **허용** 버튼(이 앱이 아래 조건에서 대신 누릅니다) |
+| 앱 명령 채널 `com.joonlab.DeskPadFold.command` | 이 앱(DistributedNotification 구독) | 이 맥 안에서만 | 없음. 같은 맥의 프로세스는 누구나 `arm`·`copy`·`disconnect`·방향 전환 같은 명령을 보낼 수 있습니다 |
+| `~/Library/Application Support/DeskPad Fold/status.json` | 이 앱 | 이 맥의 파일 | 파일 권한만. 마지막 뷰어 링크(방 ID 포함)와 연결된 폰의 IP·OS·브라우저·화면 크기가 들어 있습니다 |
+
+이 앱은 외부에 새 포트를 열지 않습니다. 네트워크 밖으로 나가는 것은 Deskreen CE 가 보내는 WebRTC 화면 스트림뿐입니다.
+
+### 폰이 할 수 있는 일
+
+- **보기 전용입니다.** 폰은 Deskreen 뷰어로 화면 영상을 받기만 하고, 맥의 마우스·키보드를 조작하지 못합니다. 이 앱도 폰 쪽에서 오는 입력을 받는 경로를 만들지 않습니다.
+- 다만 폰에 보이는 것은 DeskPad 가상 화면에 띄운 창 전부입니다. 비밀번호 관리자·메신저처럼 남이 보면 안 되는 창은 그 화면에 두지 마세요.
+- 링크는 `http://` 입니다. LAN 에서는 같은 네트워크의 기기가 링크(방 ID)를 볼 수 있습니다. Tailscale 주소로 열면 그 구간은 Tailscale 이 암호화합니다. Deskreen 자체의 암호화는 이 레포가 다루지 않습니다.
+
+### 자동 수락이 받아 주는 범위
+
+- ⌘L(또는 `deskpad-ctl arm`)을 누른 뒤 **3분 동안만** Deskreen 의 허용·전체 화면·화면 선택·확인을 대신 누릅니다. 3분이 지나거나 한 기기가 연결되면 바로 멈춥니다.
+- 그 3분 동안 처음 들어온 기기가 내 폰인지는 확인하지 않습니다. 같은 LAN(또는 tailnet)의 누군가가 그 사이 링크를 알아내 먼저 들어오면 그 기기가 받아들여집니다. 연결된 기기의 IP 는 메뉴바 맨 위 줄과 `status.json` 에서 확인할 수 있고, 모르는 기기면 **연결 끊기**를 누르세요.
+- 연결을 시작할 때 남아 있던 연결은 끊습니다(Deskreen CE 는 뷰어를 1대만 받습니다).
+
+### 맥 쪽 권한과 기록
+
+- Deskreen 을 실행·종료하고 다른 프로세스의 명령을 받기 위해 앱 샌드박스를 껐습니다(`DeskPad.entitlements`).
+- 화면 기록 권한은 미러 창을 켤 때만 필요합니다. 폰으로 보내는 캡처는 Deskreen CE 가 하므로 Deskreen 쪽 권한을 씁니다.
+- 뷰어 링크는 클립보드에 복사됩니다. 클립보드를 읽는 다른 앱이나 클립보드 동기화 도구도 링크를 보게 됩니다.
+- 앱 로그 `~/Library/Logs/DeskPad Fold.log` 에는 메뉴에 뜨는 메시지가 그대로 쌓이고, 그중 "복사됨" 줄에 링크(맥의 LAN 또는 Tailscale 주소와 방 ID)가 찍힙니다. `status.json` 에는 폰의 IP 도 있습니다. 둘을 공유할 때는 주소를 지우세요.
+
+### 보안 문제 제보
+
+보안 문제는 GitHub 저장소의 Security 탭 → Report a vulnerability(비공개 제보)로 알려 주세요.
 
 ## 알려진 한계
 
@@ -142,7 +184,7 @@ tools/deskpad-config --reset       # 기본값으로
 - Deskreen CE는 뷰어를 1대만 받습니다. 새로 연결하면 기존 연결을 끊습니다.
 - 75%는 폴드8 한 대에서 A/B로 체감해 정한 값입니다. 100%(1848 × 2448)에서 맥 쪽은 19fps·인코딩 9ms·손실 0으로 멀쩡했는데 폰에서 커서가 늦고 끊겼습니다. 폰 디코딩 부담으로 추정하지만 폰 쪽 수치는 재지 못했습니다.
 - macOS가 어떤 HiDPI 모드를 "사용 가능"으로 표시하는지는 방향 전환 이력에 따라 바뀌었고, 그 규칙은 밝히지 못했습니다. 선호 목록을 순서대로 시도하고 없으면 가장 가까운 선명 모드를 고릅니다.
-- 맥에 Tailscale이 켜져 있으면 링크를 Tailscale 주소로 만들어, 폰이 다른 Wi-Fi나 LTE에 있어도 열립니다(다른 Wi-Fi에서 영상까지 확인). Tailscale이 없으면 Deskreen의 LAN IP를 그대로 쓰므로 같은 네트워크에 있어야 합니다. LTE에서 Tailscale이 중계 서버(DERP)를 거치면 지연이 커질 수 있고, 그 경우는 재지 못했습니다.
+- 네트워크 조건은 위 **폰이 맥에 닿는 길** 표가 정본입니다. Tailscale 경로는 폰이 다른 와이파이에 있을 때 영상까지 확인했습니다. LTE 에서 Tailscale 이 중계 서버(DERP)를 거치면 지연이 커질 수 있고, 그 경우는 재지 못했습니다.
 - 테스트 코드는 없습니다.
 
 ## 만든 과정
